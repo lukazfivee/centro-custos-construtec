@@ -1,6 +1,16 @@
-# Centro de Custos Construtec — local, offline e sem mensalidade
+# Centro de Custos Construtec
 
-Aplicação web para a operação financeira da Construtec. Ela abre no navegador, mas o servidor e o banco rodam no computador da empresa. Depois da instalação dos componentes, o uso diário não depende de internet para os recursos locais.
+Módulo financeiro da Suíte Construtec para acompanhar obras, receitas, despesas e o orçado versus realizado. Há uma edição corporativa online e uma instalação local. Na instalação local, o servidor e a base de dados rodam no computador da empresa e os recursos locais funcionam sem internet após a configuração.
+
+## Acesso oficial
+
+| Destino | Endereço |
+| --- | --- |
+| Centro de Custos no computador | [Abrir no computador](https://rcconstrutec.online/d/) |
+| Centro de Custos no celular | [Abrir no celular](https://rcconstrutec.online/m/) |
+| Seletor de aplicativos | [Suíte Construtec](https://rcconstrutec.online/suite/) |
+
+Na edição online, use a conta da Suíte e alterne entre os módulos pelo seletor. Para [Chamados e O.S.](https://chamados.rcconstrutec.online/), a conta também precisa de uma concessão ativa; administradores usam [Acessos do Chamados](https://rcconstrutec.online/chamados/acessos). Use os domínios oficiais acima para compartilhar links com a equipe, não os endereços técnicos dos Workers. O endereço `localhost` abaixo só atende a própria instalação local.
 
 ## O que o sistema faz
 
@@ -18,7 +28,7 @@ Aplicação web para a operação financeira da Construtec. Ela abre no navegado
 
 ## Custo, privacidade e funcionamento offline
 
-A maior parte da aplicação funciona localmente e sem mensalidade: o servidor Express e o banco PGlite ficam no computador da empresa, e os recursos locais continuam disponíveis sem internet.
+Na edição local, a maior parte da aplicação funciona sem internet: o servidor Express e o banco PGlite ficam no computador da empresa, e os recursos locais continuam disponíveis sem internet.
 
 Alguns recursos opcionais usam serviços externos quando estão configurados. O principal deles é o **Report V2**. Quando `REPORT_API_URL` possui um endereço, cada report de bug criado no aplicativo entra em uma fila local e é enviado ao servidor central de reports para triagem. Esse envio contém:
 
@@ -129,10 +139,10 @@ Nunca desligue a máquina durante a restauração.
 - Cada instalação possui sua própria base; a consolidação depende da sincronização entre as cópias.
 - Duas edições divergentes podem exigir decisão humana.
 - A máquina que hospeda uma cópia precisa estar ligada durante o uso daquela cópia.
-- Acesso externo seguro exigirá VPN ou futura hospedagem. Nunca exponha a porta 3333 diretamente à internet.
+- Para acesso remoto, use a edição corporativa indicada acima. Nunca exponha a porta 3333 de uma instalação local diretamente à internet.
 - Backups precisam ser copiados para outro local; manter a única cópia no mesmo disco não protege contra falha da máquina.
 
-## Arquitetura e migração futura
+## Arquitetura da edição local
 
 - frontend em HTML, CSS e JavaScript, servido localmente pelo Express;
 - backend Node.js/Express com autenticação JWT;

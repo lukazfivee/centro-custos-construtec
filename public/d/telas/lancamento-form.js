@@ -20,6 +20,7 @@
       tipo: l.tipo, obra: String(l.cost_center_id), descricao: l.descricao || '', categoria: String(l.category_id), valor: valorBr(l.valor),
       favorecido: l.favorecido || '', data: l.data || hoje, vencimento: l.vencimento || l.data || hoje, status: l.status_financeiro,
       liquidacao: l.data_liquidacao || l.data || hoje, forma: l.forma_pagamento || '', documento: l.documento || '', observacao: l.observacao || '',
+      detalhes: Boolean(l.favorecido || l.documento || l.observacao),
     };
   }
 
@@ -33,20 +34,27 @@
     return `<form class="form-lanc" novalidate>
       ${U.seg('tipo', [{ valor: 'despesa', rotulo: 'Despesa' }, { valor: 'receita', rotulo: 'Receita' }], e.tipo, 'Tipo do lançamento')}
       ${U.campo({ rotulo: 'Obra / centro de custo', name: 'cost_center_id', tipo: 'select', valor: e.obra, opcoes: obras.map((o) => ({ valor: o.id, rotulo: [o.codigo, o.nome].filter(Boolean).join(' · ') })) })}
+      <div class="duas">${U.campo({ rotulo: 'Valor (R$)', name: 'valor', valor: e.valor, placeholder: '0,00' })}
+        ${U.campo({ rotulo: 'Categoria', name: 'category_id', tipo: 'select', valor: e.categoria, opcoes: [{ valor: '', rotulo: 'Escolha a categoria' }, ...cats.map((c) => ({ valor: c.id, rotulo: c.nome }))] })}</div>
       ${U.campo({ rotulo: 'Descrição', name: 'descricao', valor: e.descricao, placeholder: 'Ex.: NF 18.442 · Câmeras IP dome' })}
-      <div class="duas">${U.campo({ rotulo: 'Categoria', name: 'category_id', tipo: 'select', valor: e.categoria, opcoes: [{ valor: '', rotulo: 'Escolha a categoria' }, ...cats.map((c) => ({ valor: c.id, rotulo: c.nome }))] })}
-        ${U.campo({ rotulo: 'Valor (R$)', name: 'valor', valor: e.valor, placeholder: '0,00' })}</div>
-      ${U.campo({ rotulo: e.tipo === 'receita' ? 'Cliente / pagador' : 'Fornecedor / favorecido', name: 'favorecido', valor: e.favorecido, placeholder: 'Nome ou razão social' }).replace('<input ', '<input list="lista-fornecedores" autocomplete="off" ')}
-      <datalist id="lista-fornecedores">${a.fornecedores.filter((x) => x.ativo !== false).map((x) => `<option value="${esc(x.nome)}"></option>`).join('')}</datalist>
       <div class="duas">${U.campo({ rotulo: 'Competência', name: 'data', tipo: 'date', valor: e.data })}${U.campo({ rotulo: 'Vencimento', name: 'vencimento', tipo: 'date', valor: e.vencimento })}</div>
       <div class="fld"><span>Situação</span>${U.seg('status', SIT[e.tipo], e.status, 'Situação')}</div>
       ${pago ? `<div class="duas">${U.campo({ rotulo: e.tipo === 'receita' ? 'Data do recebimento' : 'Data do pagamento', name: 'data_liquidacao', tipo: 'date', valor: e.liquidacao })}
         ${U.campo({ rotulo: 'Forma de pagamento', name: 'forma_pagamento', tipo: 'select', valor: e.forma, opcoes: [{ valor: '', rotulo: 'Escolha' }, ...FORMAS.map((x) => ({ valor: x, rotulo: x }))] })}</div>` : ''}
-      ${U.campo({ rotulo: 'NF / documento', name: 'documento', valor: e.documento, placeholder: 'Número da nota ou recibo' })}
-      ${U.campo({ rotulo: 'Observação', name: 'observacao', tipo: 'textarea', valor: e.observacao, placeholder: 'Opcional' })}</form>`;
+      <details class="lanc-detalhes"${e.detalhes ? ' open' : ''}>
+        <summary><span><b>Mais detalhes</b><small>Fornecedor, documento e observação</small></span>${D.ic('caret-right')}</summary>
+        <div class="lanc-detalhes-corpo">
+          ${U.campo({ rotulo: e.tipo === 'receita' ? 'Cliente / pagador' : 'Fornecedor / favorecido', name: 'favorecido', valor: e.favorecido, placeholder: 'Nome ou razão social' }).replace('<input ', '<input list="lista-fornecedores" autocomplete="off" ')}
+          <datalist id="lista-fornecedores">${a.fornecedores.filter((x) => x.ativo !== false).map((x) => `<option value="${esc(x.nome)}"></option>`).join('')}</datalist>
+          ${U.campo({ rotulo: 'NF / documento', name: 'documento', valor: e.documento, placeholder: 'Número da nota ou recibo' })}
+          ${U.campo({ rotulo: 'Observação', name: 'observacao', tipo: 'textarea', valor: e.observacao, placeholder: 'Opcional' })}
+        </div>
+      </details></form>`;
   }
 
   function ler(corpo, e) {
+    const detalhes = CC.$('.lanc-detalhes', corpo);
+    if (detalhes) e.detalhes = detalhes.open;
     const v = (n) => { const x = CC.$(`[name="${n}"]`, corpo); return x ? x.value : null; };
     [['obra', 'cost_center_id'], ['descricao', 'descricao'], ['categoria', 'category_id'], ['valor', 'valor'], ['favorecido', 'favorecido'], ['data', 'data'], ['vencimento', 'vencimento'], ['liquidacao', 'data_liquidacao'], ['forma', 'forma_pagamento'], ['documento', 'documento'], ['observacao', 'observacao']]
       .forEach(([k, n]) => { const x = v(n); if (x !== null) e[k] = x; });
@@ -99,7 +107,11 @@
         ler(ctl.corpo, e);
         const antes = `${e.tipo}|${e.status}`;
         if (b.dataset.seg === 'tipo') { if (e.tipo !== b.dataset.valor) e.categoria = ''; e.tipo = b.dataset.valor; } else e.status = b.dataset.valor;
-        if (antes !== `${e.tipo}|${e.status}`) { desenharDados(ctl); ctl.sujo = true; }
+        if (antes !== `${e.tipo}|${e.status}`) {
+          desenharDados(ctl);
+          CC.$(`[data-seg="${b.dataset.seg}"][aria-pressed="true"]`, ctl.corpo)?.focus({ preventScroll: true });
+          ctl.sujo = true;
+        }
       }));
       CC.$('[name="favorecido"]', ctl.corpo).addEventListener('change', (ev) => {
         const forn = a.fornecedores.find((x) => x.nome === ev.target.value.trim()), cat = CC.$('[name="category_id"]', ctl.corpo);

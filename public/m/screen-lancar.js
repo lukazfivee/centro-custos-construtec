@@ -40,7 +40,7 @@
   function read(el) {
     const v = (id) => { const x = CC.$(`#${id}`, el); return x ? x.value : ''; };
     return {
-      ...draft, obraId: Number(v('f-obra')), categoriaId: Number(v('f-cat')), favorecido: v('f-forn').trim(), descricao: v('f-desc'),
+      ...draft, detalhes: Boolean(CC.$('#f-detalhes', el)?.open), obraId: Number(v('f-obra')), categoriaId: Number(v('f-cat')), favorecido: v('f-forn').trim(), descricao: v('f-desc'),
       valor: CC.parseMoney(v('f-valor')), data: v('f-data'), documento: v('f-nf').trim(), observacao: v('f-obs'),
       vencimento: CC.$('#f-venc', el) ? v('f-venc') : draft.vencimento, liquidacao: CC.$('#f-liq', el) ? v('f-liq') : draft.liquidacao,
       forma: CC.$('#f-forma', el) ? v('f-forma') : draft.forma,
@@ -53,6 +53,7 @@
       pagamento: l.status_financeiro === 'liquidado' ? 'pago' : 'apagar', data: l.data, vencimento: l.vencimento || l.data,
       liquidacao: l.data_liquidacao || l.data, forma: l.forma_pagamento || '', valor: Number(l.valor), descricao: l.descricao || '',
       favorecido: l.favorecido || '', documento: l.documento || '', observacao: l.observacao || '',
+      detalhes: Boolean(l.favorecido || l.documento || l.observacao || l.descricao),
     };
   }
 
@@ -86,30 +87,38 @@
     const titulo = editing ? 'Editar lançamento' : (rec ? 'Nova receita' : 'Nova despesa');
     const page = CC.render(`<div class="top"><button class="back" type="button" id="voltar" aria-label="Voltar">${icon('caret-left', 20)}</button><h1>${titulo}</h1></div>
       <div class="seg" role="group" aria-label="Tipo do lançamento"><button type="button" data-tipo="despesa" aria-pressed="${!rec}">Despesa</button><button type="button" data-tipo="receita" aria-pressed="${rec}">Receita</button></div>
-      ${editing ? '' : `<div class="card photo"><span class="thumb" id="thumb"${draft.foto ? ` style="background-image:url('${draft.foto}')"` : ''}>${draft.foto ? '' : icon('receipt', 24)}</span>
-        <span style="flex:1;display:flex;flex-direction:column;gap:8px"><small class="muted">${draft.foto ? 'Foto anexada' : (rec ? 'Foto do comprovante (opcional)' : 'Tire uma foto da nota fiscal ou do recibo')}</small>
-        <span class="grid2"><label class="btn2">${icon('camera', 18)}Câmera<input class="sr" type="file" id="f-cam" accept="image/*" capture="environment"></label>
-        <label class="btn2">${icon('image', 18)}Galeria<input class="sr" type="file" id="f-gal" accept="image/jpeg,image/png,image/webp"></label></span></span></div>`}
-      <label class="field"><span>Obra</span><select id="f-obra">${opt(obraList, draft.obraId, 'Escolha a obra')}</select></label>
-      <label class="field"><span>${rec ? 'Cliente / pagador' : 'Fornecedor'}</span><input id="f-forn" maxlength="160" autocomplete="off" list="f-forn-lista" value="${esc(draft.favorecido)}" placeholder="${rec ? 'Nome ou razão social' : 'Ex.: Seg Distribuidora'}"></label>
-      <datalist id="f-forn-lista">${fornList.map((x) => `<option value="${esc(x.nome)}"></option>`).join('')}</datalist>
-      <label class="field"><span>Descrição · opcional</span><input id="f-desc" maxlength="240" autocomplete="off" value="${esc(draft.descricao)}" placeholder="Em branco, usa a categoria"></label>
-      <label class="field money"><span>Valor</span><input id="f-valor" inputmode="decimal" autocomplete="off" value="${esc(value)}" placeholder="0,00"></label>
-      <div class="grid2"><label class="field"><span>Data</span><input id="f-data" type="date" value="${esc(draft.data)}"></label>
-        <label class="field"><span>Nota fiscal</span><input id="f-nf" maxlength="80" value="${esc(draft.documento)}" placeholder="Opcional"></label></div>
-      <label class="field"><span>Categoria</span><select id="f-cat">${opt(catList, draft.categoriaId, 'Escolha a categoria')}</select></label>
+      <label class="field"><span>Obra</span><select id="f-obra" aria-required="true">${opt(obraList, draft.obraId, 'Escolha a obra')}</select></label>
+      <label class="field money"><span>Valor</span><input id="f-valor" aria-required="true" inputmode="decimal" autocomplete="off" value="${esc(value)}" placeholder="0,00"></label>
+      <label class="field"><span>Categoria</span><select id="f-cat" aria-required="true">${opt(catList, draft.categoriaId, 'Escolha a categoria')}</select></label>
+      <label class="field"><span>Data</span><input id="f-data" aria-required="true" type="date" value="${esc(draft.data)}"></label>
       <div class="field"><span>Situação</span><div class="seg" role="group" aria-label="Situação">
         <button type="button" data-pag="apagar" aria-pressed="${!pago}">${rec ? 'A receber' : 'A pagar'}</button>
         <button type="button" data-pag="pago" aria-pressed="${pago}">${rec ? 'Já recebi' : 'Já paguei'}</button></div></div>
-      ${pago ? `<div class="grid2"><label class="field"><span>${rec ? 'Recebido em' : 'Pago em'}</span><input id="f-liq" type="date" value="${esc(draft.liquidacao)}"></label>
+      ${pago ? `<div class="grid2"><label class="field"><span>${rec ? 'Recebido em' : 'Pago em'}</span><input id="f-liq" aria-required="true" type="date" value="${esc(draft.liquidacao)}"></label>
         <label class="field"><span>Forma</span><select id="f-forma"><option value="">Escolha</option>${(CC.lanc ? CC.lanc.FORMAS : []).map((f) => `<option${draft.forma === f ? ' selected' : ''}>${esc(f)}</option>`).join('')}</select></label></div>`
-        : `<label class="field"><span>Vencimento</span><input id="f-venc" type="date" value="${esc(draft.vencimento)}"></label>`}
-      <label class="field"><span>Observação</span><textarea id="f-obs" maxlength="5000" placeholder="Opcional">${esc(draft.observacao)}</textarea></label>
-      <p class="alert" role="alert" id="err"></p>
-      <div class="actions"><button class="btn" type="button" id="salvar">${icon('check', 18)}${editing ? 'Salvar alterações' : 'Salvar lançamento'}</button></div>`, true, params);
+        : `<label class="field"><span>Vencimento</span><input id="f-venc" aria-required="true" type="date" value="${esc(draft.vencimento)}"></label>`}
+
+      <details class="lanc-detalhes" id="f-detalhes"${draft.detalhes ? ' open' : ''}>
+        <summary><span><b>Mais detalhes</b><small>${draft.foto ? 'Foto anexada' : 'Anexos e informações opcionais'}</small></span>${icon('caret-right', 18)}</summary>
+        <div class="lanc-detalhes-corpo">
+          <label class="field"><span>${rec ? 'Cliente / pagador' : 'Fornecedor'}</span><input id="f-forn" maxlength="160" autocomplete="off" list="f-forn-lista" value="${esc(draft.favorecido)}" placeholder="${rec ? 'Nome ou razão social' : 'Ex.: Seg Distribuidora'}"></label>
+          <datalist id="f-forn-lista">${fornList.map((x) => `<option value="${esc(x.nome)}"></option>`).join('')}</datalist>
+          <label class="field"><span>Descrição · opcional</span><input id="f-desc" maxlength="240" autocomplete="off" value="${esc(draft.descricao)}" placeholder="Em branco, usa a categoria"></label>
+          <label class="field"><span>Nota fiscal</span><input id="f-nf" maxlength="80" value="${esc(draft.documento)}" placeholder="Opcional"></label>
+          <label class="field"><span>Observação</span><textarea id="f-obs" maxlength="5000" placeholder="Opcional">${esc(draft.observacao)}</textarea></label>
+          ${editing ? '' : `<div class="photo"><span class="thumb" id="thumb"${draft.foto ? ` style="background-image:url('${draft.foto}')"` : ''}>${draft.foto ? '' : icon('receipt', 24)}</span>
+            <span style="flex:1;display:flex;flex-direction:column;gap:8px"><small class="muted">${draft.foto ? 'Foto anexada' : (rec ? 'Foto do comprovante (opcional)' : 'Foto da nota fiscal ou recibo (opcional)')}</small>
+            <span class="grid2"><label class="btn2">${icon('camera', 18)}Câmera<input class="sr" type="file" id="f-cam" accept="image/*" capture="environment"></label>
+            <label class="btn2">${icon('image', 18)}Galeria<input class="sr" type="file" id="f-gal" accept="image/jpeg,image/png,image/webp"></label></span></span></div>`}
+        </div>
+      </details>
+      <div class="actions lanc-actions"><p class="alert" role="alert" id="err"></p><button class="btn" type="button" id="salvar">${icon('check', 18)}${editing ? 'Salvar alterações' : 'Salvar lançamento'}</button></div>`, true, params);
     document.body.classList.add('no-tabs');
     CC.$('#voltar', page).addEventListener('click', () => { draft = null; CC.go(from[0], from[1]); });
-    const redraw = () => CC.screens.lancar({ from });
+    const redraw = async (focus) => {
+      await CC.screens.lancar({ from });
+      if (focus) CC.$(focus)?.focus({ preventScroll: true });
+    };
     CC.$('#f-forn', page).addEventListener('change', (event) => {
       const forn = fornList.find((x) => x.nome === event.target.value.trim()), cat = CC.$('#f-cat', page);
       if (forn && forn.categoria_id && !cat.value && catList.some((c) => c.id === Number(forn.categoria_id))) cat.value = String(forn.categoria_id);
@@ -124,13 +133,20 @@
         redraw();
       });
     }
-    CC.$$('[data-tipo]', page).forEach((b) => b.addEventListener('click', () => { if (b.dataset.tipo === draft.tipo) return; draft = { ...read(page), tipo: b.dataset.tipo }; redraw(); }));
-    CC.$$('[data-pag]', page).forEach((b) => b.addEventListener('click', () => { if (b.dataset.pag === draft.pagamento) return; draft = { ...read(page), pagamento: b.dataset.pag }; redraw(); }));
+    CC.$$('[data-tipo]', page).forEach((b) => b.addEventListener('click', () => { if (b.dataset.tipo === draft.tipo) return; draft = { ...read(page), tipo: b.dataset.tipo }; redraw(`[data-tipo="${b.dataset.tipo}"]`); }));
+    CC.$$('[data-pag]', page).forEach((b) => b.addEventListener('click', () => { if (b.dataset.pag === draft.pagamento) return; draft = { ...read(page), pagamento: b.dataset.pag }; redraw(`[data-pag="${b.dataset.pag}"]`); }));
     CC.$('#salvar', page).addEventListener('click', async () => {
       const d = read(page);
       const problem = validate(d);
       const showErr = (msg) => { CC.$('#err', page).innerHTML = `${icon('warning-circle', 16)}<span>${esc(msg)}</span>`; };
-      if (problem) { const campo = CC.$(`#${problem[1]}`, page); if (campo) { campo.scrollIntoView({ block: 'center' }); campo.focus(); } return showErr(problem[0]); }
+      CC.$$('[aria-invalid="true"]', page).forEach((field) => { field.removeAttribute('aria-invalid'); field.removeAttribute('aria-describedby'); });
+      if (problem) {
+        const campo = CC.$(`#${problem[1]}`, page);
+        showErr(problem[0]);
+        if (campo) { campo.setAttribute('aria-invalid', 'true'); campo.setAttribute('aria-describedby', 'err'); campo.scrollIntoView({ block: 'center' }); campo.focus({ preventScroll: true }); }
+        return;
+      }
+      CC.$('#err', page).textContent = '';
       // Sem descricao, vale a categoria (e o fornecedor), como no gasto de servico.
       if (!d.descricao.trim()) d.descricao = [(catList.find((c) => c.id === d.categoriaId) || {}).nome, d.favorecido].filter(Boolean).join(' · ');
       try { localStorage.setItem('cc_ultima_obra', String(d.obraId)); } catch { /* so nao lembra */ }

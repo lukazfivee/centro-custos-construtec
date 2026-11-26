@@ -11,7 +11,7 @@
   IA.getSuggestions = () => IA.role() === 'tecnico' ? OPERACIONAIS : (IA.role() ? SUGESTOES : []);
   const PASSOS = { listar_obras: 'Procurando as obras', ver_obra: 'Abrindo a obra', orcado_realizado: 'Comparando orçado e realizado', resumo_geral: 'Somando o mês',
     buscar_lancamentos: 'Procurando lançamentos', listar_categorias: 'Lendo as categorias', listar_propostas: 'Consultando o Orçamentos', ver_proposta: 'Abrindo a proposta',
-    ver_programacao: 'Consultando a programação', abrir_tela: 'Preparando a tela', preparar_reporte: 'Montando o relato' };
+    ver_programacao: 'Consultando a programação', abrir_tela: 'Preparando a tela', preparar_reporte: 'Montando o relato', preparar_centro_custo: 'Montando o rascunho do centro' };
   const state = { chat: null, sdk: null, model: 0, busy: false, log: [], cards: [], live: '', screen: '', owner: '', epoch: 0 };
   const same = (owner) => owner === state.owner && owner === IA.contextKey();
   async function context() {
@@ -156,13 +156,29 @@
   function paint() {
     const el = body();
     if (!el) return;
-    el.innerHTML = state.log.length ? state.log.map((m) => (m.report ? reportHtml(m.report) : `<div class="ia-msg ${m.who}">${m.who === 'ia' ? md(m.text) : esc(m.text)}${m.go ? `<button type="button" class="chip-act ia-go" data-go-ia="${state.log.indexOf(m)}">${icon('arrow-right', 16)}Ir para ${esc(m.label || 'a tela')}</button>` : ''}</div>`)).join('')
+    el.innerHTML = state.log.length ? state.log.map((m) => (m.report ? reportHtml(m.report) : m.centro ? centroHtml(m.centro, state.log.indexOf(m)) : `<div class="ia-msg ${m.who}">${m.who === 'ia' ? md(m.text) : esc(m.text)}${m.go ? `<button type="button" class="chip-act ia-go" data-go-ia="${state.log.indexOf(m)}">${icon('arrow-right', 16)}Ir para ${esc(m.label || 'a tela')}</button>` : ''}</div>`)).join('')
       : `<div class="ia-hello">${icon('sparkle-fill', 28)}<b>Como posso ajudar?</b><span>${IA.role() === 'tecnico' ? 'Consulte suas obras e serviços, checklist, fotos e observações, ou relate um problema.' : 'Pergunte sobre obras, custos, orçado x realizado e propostas, peça para abrir uma tela ou relate um problema.'}</span>
-        <div class="ia-sug">${IA.getSuggestions().map((s) => `<button type="button" class="chip-act" data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
+        <div class="ia-sug">${IA.canPrepareCentro() ? '<button type="button" class="chip-act" data-ia-colar-centro>Colar WhatsApp para criar centro de custo</button>' : ''}${IA.getSuggestions().map((s) => `<button type="button" class="chip-act" data-sug="${esc(s)}">${esc(s)}</button>`).join('')}</div></div>`;
     if (state.busy && state.live) el.insertAdjacentHTML('beforeend', `<div class="ia-msg ia" id="ia-live">${md(state.live)}</div>`);
     else if (state.busy) el.insertAdjacentHTML('beforeend', `<div class="ia-msg ia busy" role="status"><span class="ia-dots"><i></i><i></i><i></i></span><small id="ia-step">${esc(state.step || 'Pensando')}</small></div>`);
     CC.$$('[data-sug]', el).forEach((b) => b.addEventListener('click', () => ask(b.dataset.sug)));
     wireReports(el);
+    CC.$('[data-ia-colar-centro]', el)?.addEventListener('click', () => {
+      const input = CC.$('#ia-q');
+      if (!input || state.busy) return;
+      if (!input.value) input.value = 'Quero criar um centro de custo com esta mensagem do WhatsApp:\n\n';
+      input.dispatchEvent(new Event('input'));
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    });
+    CC.$$('[data-ia-centro]', el).forEach((b) => b.addEventListener('click', async () => {
+      const owner = state.owner, draft = state.log[Number(b.dataset.iaCentro)]?.centro;
+      if (!draft || state.busy || !same(owner) || !await IA.prepare() || !same(owner) || !IA.canPrepareCentro()) return;
+      if (CC.d ? !CC.d.serv?.novo : !CC.sv?.form) return;
+      close();
+      if (CC.d) CC.d.serv.novo(draft.tipo, null, draft);
+      else CC.sv.form({ tipo: draft.tipo, preenchimento: draft });
+    }));
     CC.$$('[data-go-ia]', el).forEach((b) => b.addEventListener('click', () => { const m = state.log[Number(b.dataset.goIa)]; close(); if (m && m.go) m.go(); }));
     el.scrollTop = el.scrollHeight;
   }
@@ -217,6 +233,15 @@
       setTimeout(() => { if (same(owner)) { close(); go(); } }, 900);
     }
   }
+
+  IA.showCentroDraft = (draft) => {
+    if (IA.canPrepareCentro() && !state.cards.some((entry) => entry.centro)) state.cards.push({ centro: draft });
+  };
+  const centroHtml = (d, i) => '<div class="card ia-report"><span class="label">' + icon('buildings', 16) +
+    ' Novo centro de custo · Rascunho</span><p><b>' + esc(d.nome || (d.tipo === 'obra' ? 'Nova obra' : 'Novo serviço')) + '</b></p>' +
+    (d.cliente ? '<p>Cliente: ' + esc(d.cliente) + '</p>' : '') +
+    '<p class="sub">Confira todos os campos antes de criar. Nada foi salvo.</p>' +
+    '<button type="button" class="btn" data-ia-centro="' + i + '">Revisar cadastro</button></div>';
 
   // Cartao do relato: a IA preenche, a pessoa confere e envia (POST /api/bug-reports).
   const TIPOS = [['bug', 'Bug ou falha'], ['melhoria', 'Melhoria'], ['sugestao', 'Sugestão']];
@@ -282,7 +307,7 @@
       <div class="sheet-head"><b id="ia-title">${icon('sparkle', 18)}Assistente</b><span class="grow"></span>
         <button type="button" class="chip-act" id="ia-new">Nova conversa</button><button type="button" class="sheet-x" aria-label="Fechar">${icon('x', 20)}</button></div>
       <div class="ia-log" id="ia-log" aria-live="polite"></div>
-      <form class="ia-input" id="ia-form"><textarea id="ia-q" rows="1" maxlength="1500" placeholder="Pergunte ou peça uma tela" aria-label="Mensagem para o assistente"></textarea>
+      <form class="ia-input" id="ia-form"><textarea id="ia-q" rows="1" maxlength="6000" placeholder="Pergunte ou cole uma mensagem" aria-label="Mensagem para o assistente"></textarea>
         ${IA.voz.suportada() ? `<button class="ia-mic" id="ia-mic" type="button" aria-label="Ditar mensagem" aria-pressed="false">${icon('microphone', 20)}</button>` : ''}
         <button class="ia-send" type="submit" aria-label="Enviar">${icon('paper-plane-right', 20)}</button></form>
       <small class="ia-voz" id="ia-voz" role="status" hidden></small>

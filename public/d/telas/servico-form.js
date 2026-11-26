@@ -26,6 +26,7 @@
       ${U.campo({ rotulo: 'Local', name: 'local', valor: e.local, placeholder: 'Endereço ou sala (opcional)' })}
       ${U.campo({ rotulo: 'Responsável (técnico)', name: 'responsavel', valor: e.responsavel, placeholder: 'Quem vai a campo (opcional)' })}
       ${U.campo({ rotulo: 'O que foi feito', name: 'descricao', tipo: 'textarea', valor: e.descricao, placeholder: 'Ex.: Instalar 2 câmeras na portaria (vira o nome do serviço)' })}
+      ${e.deIA ? U.campo({ rotulo: 'Nome do serviço', name: 'nome', valor: e.nome }) : ''}
       <small class="muted">* Só cliente e valor são obrigatórios.</small>`;
   }
 
@@ -37,7 +38,11 @@
       ${U.campo({ rotulo: 'Nome da obra *', name: 'nome', valor: e.nome, placeholder: 'Ex.: Residencial Aurora' })}
       <div class="duas">${U.campo({ rotulo: 'Cliente *', name: 'cliente', valor: e.cliente })}${U.campo({ rotulo: 'Código *', name: 'codigo', valor: e.codigo, placeholder: 'Ex.: CC-031' })}</div>
       <div class="duas">${U.campo({ rotulo: 'Responsável', name: 'responsavel', valor: e.responsavel })}${U.campo({ rotulo: 'Valor contratado (R$)', name: 'valor', valor: e.valor, placeholder: '0,00' })}</div>
-      <div class="duas">${U.campo({ rotulo: 'Início', name: 'data', tipo: 'date', valor: e.data })}${U.campo({ rotulo: 'Término previsto', name: 'data_fim', tipo: 'date', valor: e.data_fim })}</div>`;
+      <div class="duas">${U.campo({ rotulo: 'Início', name: 'data', tipo: 'date', valor: e.data })}${U.campo({ rotulo: 'Término previsto', name: 'data_fim', tipo: 'date', valor: e.data_fim })}</div>
+      ${e.deIA ? `<div class="duas">${U.campo({ rotulo: 'Contrato', name: 'contrato', valor: e.contrato })}
+        ${U.campo({ rotulo: 'Orçamento de custo (R$)', name: 'orcamento', valor: e.orcamento })}</div>
+        ${U.campo({ rotulo: 'Local', name: 'local', valor: e.local })}
+        ${U.campo({ rotulo: 'Descrição / escopo', name: 'descricao', tipo: 'textarea', valor: e.descricao })}` : ''}`;
   }
 
   function ler(corpo, e) {
@@ -54,8 +59,10 @@
       if (e.codigo && !/^SV-/i.test(e.codigo.trim())) erros.codigo = 'O código do serviço começa com SV-.';
     } else {
       if (!String(e.nome || '').trim()) erros.nome = 'Informe o nome da obra.';
-      if (!String(e.codigo || '').trim()) erros.codigo = 'Informe o código da obra.';
+      if (!e.deIA && !String(e.codigo || '').trim()) erros.codigo = 'Informe o código da obra.';
       if (v !== '' && !(num >= 0)) erros.valor = 'Valor inválido.';
+      if (e.deIA && e.orcamento && !(CC.parseMoney(e.orcamento) >= 0)) erros.orcamento = 'Orçamento inválido.';
+      if (e.data && e.data_fim && e.data_fim < e.data) erros.data_fim = 'O término não pode ser antes do início.';
     }
     return { erros, num: Number.isFinite(num) ? num : 0 };
   }
@@ -70,14 +77,17 @@
   const linhaCentro = (id) => CC.api('/centros-custo').then((r) => (r.data || []).find((x) => String(x.id) === String(id)));
 
   // tipoPadrao: 'obra' ou 'servico'. sv: servico ja carregado (editar) ou nada (novo).
-  S.novo = (tipoPadrao, aoSalvar) => abrir(null, tipoPadrao, aoSalvar);
+  S.novo = (tipoPadrao, aoSalvar, preenchimento) => abrir(null, tipoPadrao, aoSalvar, preenchimento);
   S.editar = (sv, aoSalvar) => abrir(sv, 'servico', aoSalvar);
 
-  async function abrir(sv, tipoPadrao, aoSalvar) {
+  async function abrir(sv, tipoPadrao, aoSalvar, preenchimento) {
     const edita = !!sv;
     const e = edita
       ? { id: sv.id, tipo: 'servico', codigo: sv.codigo, cliente: sv.cliente, valor: valorBr(sv.valor), data: sv.data || '', local: sv.local || '', responsavel: sv.responsavel || '', descricao: sv.descricao || '', nome: sv.nome, qtdGastos: (sv.gastos || []).length, revisao: sv.revisao }
       : { tipo: tipoPadrao === 'servico' ? 'servico' : 'obra', codigo: '', cliente: '', valor: '', data: CC.today(), local: '', responsavel: '', descricao: '', nome: '' };
+    const rascunho = !edita && preenchimento;
+    const dono = rascunho && CC.ia.contextKey();
+    if (rascunho) Object.assign(e, preenchimento, { deIA: true });
     if (edita && !S.veValores(sv)) e.valor = '';
     let enviando = false;
     let sugerido = '';
@@ -115,6 +125,9 @@
 
     async function salvar(c) {
       if (enviando) return;
+      if (rascunho && (dono !== CC.ia.contextKey() || !CC.ia.canPrepareCentro())) {
+        c.erro('A sessão mudou. Abra de novo o cadastro pelo assistente.'); return;
+      }
       ler(c.corpo, e);
       const { erros, num } = validar(e);
       c.errosCampos(erros);
@@ -127,6 +140,14 @@
         let destino = null;
         if (e.tipo === 'servico') {
           const body = { cliente: e.cliente.trim(), codigo: (e.codigo || '').trim() || undefined, local: e.local.trim(), data: e.data || undefined, responsavel: e.responsavel.trim(), descricao: e.descricao.trim() };
+          if (rascunho && !body.codigo) {
+            const { data } = await CC.api('/servicos/proximo-codigo');
+            if (dono !== CC.ia.contextKey() || !CC.ia.canPrepareCentro()) throw new Error('A sessão mudou.');
+            body.codigo = e.codigo = data.codigo;
+            const field = CC.$('[name="codigo"]', c.corpo);
+            if (field) field.value = e.codigo;
+          }
+          if (rascunho && e.nome.trim()) body.nome = e.nome.trim();
           if (!edita || S.veValores(sv)) body.valor = num;
           if (edita) {
             const { data } = await CC.api(`/servicos/${sv.id}`, { method: 'PUT', body: { ...body, revisao: sv.revisao } });
@@ -149,7 +170,14 @@
             destino = `obras/${sv.id}`;
             CC.toast(`${base.codigo || 'Serviço'} agora é obra · confira o orçamento`);
           } else {
-            const { data } = await CC.api('/centros-custo', { method: 'POST', body: { ...base, situacao: 'planejamento', orcamento: 0, descricao: '' } });
+            if (rascunho && !base.codigo) {
+              base.codigo = e.codigo = await CC.ia.proximoCodigoCentro();
+              const field = CC.$('[name="codigo"]', c.corpo);
+              if (field) field.value = e.codigo;
+            }
+            if (rascunho && (dono !== CC.ia.contextKey() || !CC.ia.canPrepareCentro())) throw new Error('A sessão mudou.');
+            const extra = rascunho ? CC.ia.detalhesRascunhoObra(e) : { orcamento: 0, descricao: '' };
+            const { data } = await CC.api('/centros-custo', { method: 'POST', body: { ...base, ...extra, situacao: 'planejamento' } });
             destino = data && data.id ? `obras/${data.id}` : null;
             CC.toast('Obra criada · importe o orçamento quando tiver');
           }

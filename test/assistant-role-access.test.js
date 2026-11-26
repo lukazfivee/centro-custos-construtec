@@ -112,3 +112,40 @@ test('IA: navegação antiga é revalidada ao trocar de conta e supervisor antig
   assert.equal(went.length, 0);
   assert.ok((await run(CC, 'buscar_lancamentos')).erro);
 });
+
+for (const desktop of [false, true]) {
+  test(`IA ${desktop ? 'desktop' : 'mobile'}: WhatsApp prepara um rascunho autorizado, sem chamadas de gravação`, async () => {
+    const { CC, calls } = fixture({ desktop, role: 'gestor', permissions: ['p5'] });
+    const drafts = [];
+    CC.ia.showCentroDraft = d => drafts.push(d);
+    assert.ok(declarations(CC).some(tool => tool.name === 'preparar_centro_custo'));
+    const result = await run(CC, 'preparar_centro_custo', {
+      tipo: 'obra', nome: '  Hospital <A>  ', cliente: 'Construtora Modelo', codigo: 'CC-12',
+      data_inicio: '2026-12-01', data_fim: '2026-02-30', valor_contratado: 'R$ 12.500,00',
+      orcamento: 'a combinar', responsavel: 'Técnica de teste', descricao: 'Cabeamento',
+      id: 999, situacao: 'concluido', method: 'POST',
+    });
+    assert.equal(result.ok, true);
+    assert.match(result.situacao, /Nada foi salvo/);
+    assert.equal(drafts.length, 1);
+    const [d] = drafts;
+    assert.equal(d.nome, 'Hospital <A>');
+    assert.equal(d.codigo, 'CC-12');
+    assert.equal(d.valor, '12500,00');
+    assert.equal(d.data, '2026-12-01');
+    assert.equal(d.data_fim, '');
+    assert.equal(d.orcamento, '');
+    for (const k of ['id','situacao','method']) assert.equal(Object.hasOwn(d, k), false);
+    assert.ok((await run(CC, 'preparar_centro_custo', { tipo: 'obra' })).erro);
+    assert.ok((await run(CC, 'preparar_centro_custo', { tipo: 'contrato_manutencao', nome: 'Outro' })).erro);
+    assert.equal(drafts.length, 1);
+    assert.equal(calls.length, 0);
+  });
+}
+test('IA: sem p5 não anuncia nem abre rascunho de centro de custo', async () => {
+  const { CC, calls } = fixture({ role: 'gestor', permissions: ['p1'] });
+  CC.ia.showCentroDraft = () => assert.fail('A ferramenta não deveria preparar rascunho');
+  assert.equal(declarations(CC).some(t => t.name === 'preparar_centro_custo'), false);
+  assert.ok((await run(CC, 'preparar_centro_custo', { tipo: 'servico', cliente: 'Cliente' })).erro);
+  assert.equal(calls.length, 0);
+});

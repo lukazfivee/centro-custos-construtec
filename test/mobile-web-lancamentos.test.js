@@ -65,7 +65,7 @@ test('celular: obra com Orcado x realizado, Notas fiscais, editar e filtros da l
   assert.match(abas, /`\/centros-custo\/notas-fiscais\/\$\{n\.id\}`, \{ method: 'PUT'/);
   assert.match(abas, /CC\.sv\.can\('p6'\)/); // mesma permissao do servidor para NF
   const obra = read('screen-obra.js');
-  assert.match(obra, /\['orcado', 'Orçado × realizado'\], \['nf', 'Notas fiscais'\]/);
+  assert.match(obra, /\['lanc', 'Lançamentos'\], \['orcado', 'Orçado × realizado'\], \['caixa', 'Caixa'\], \['nf', 'Notas fiscais'\]/);
   const form = read('screen-obra-form.js');
   assert.match(form, /`\/centros-custo\/\$\{id\}`, \{ method: 'PUT', body: \{ \.\.\.d, revisao: Number\(o\.revision\) \} \}/);
   assert.match(read('screen-obra-acoes.js'), /CC\.sv\.can\('p5'\)/);

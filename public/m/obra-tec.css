@@ -66,3 +66,9 @@ html[data-theme="escuro"] { --g-rec: #22a0cc; --g-desp: #c2831c; --g-prev: #6f8f
 .bg-res .label { margin-top: 8px; }
 .bg-obra { align-items: center; } .bg-ic { flex: none; width: 32px; height: 32px; border-radius: 8px; display: grid; place-items: center; background: var(--accent-900); color: var(--accent-300); }
 .bg-obra > .ico:last-child { color: var(--n300); }
+
+/* A navegação da obra é curta o suficiente para oferecer todas as seções sem deslizar. */
+@media (max-width: 480px) {
+  .obra-abas { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; overflow: visible; mask-image: none; -webkit-mask-image: none; }
+  .obra-abas .chip-act { width: 100%; min-height: 44px; justify-content: center; white-space: normal; text-align: center; }
+}

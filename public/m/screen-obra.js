@@ -1,7 +1,7 @@
 // Detalhe da obra: Resumo, Lancamentos, Caixa, Orcado, Notas, Medicoes e Curva S. Prototipo: sObra (otResumo, otLanc, otCaixa).
 (function (CC) {
   const { esc, icon, money, moneyShort } = CC;
-  const TABS = [['resumo', 'Resumo'], ['lanc', 'Lançamentos'], ['caixa', 'Caixa'], ['orcado', 'Orçado × realizado'], ['nf', 'Notas fiscais'], ['medicoes', 'Medições'], ['curva', 'Curva S']];
+  const TABS = [['resumo', 'Resumo'], ['lanc', 'Lançamentos'], ['orcado', 'Orçado × realizado'], ['caixa', 'Caixa'], ['nf', 'Notas fiscais'], ['medicoes', 'Medições'], ['curva', 'Curva S']];
   // Abas desenhadas por outros arquivos (screen-obra-abas.js, screen-obra-tec.js, screen-obra-curva.js).
   const ABAS = { orcado: 'obraOrcado', nf: 'obraNf', medicoes: 'obraMedicoes', curva: 'obraCurva' };
 

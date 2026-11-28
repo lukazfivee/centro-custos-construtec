@@ -30,6 +30,22 @@ test('painel tem o botão e o formulário de novo login de cliente',()=>{
   assert.ok(UI.includes(text),text);
 });
 
+test('falha ao vincular não perde a senha e repete o mesmo corpo com a mesma chave',()=>{
+ for(const text of ['Conta criada, vínculo pendente','id="retry-link"','Tentar vincular de novo','api(\'/v1/users/chamados-access\',link)'])
+  assert.ok(UI.includes(text),text);
+ // o corpo e a chave são montados uma vez, antes da primeira tentativa
+ assert.equal(UI.split("key:crypto.randomUUID(),body:{action:'save'").length,2);
+ assert.ok(UI.indexOf('const link=')<UI.indexOf("await api('/v1/users/chamados-access',link)"));
+});
+
+test('admin-assets.js está em dia com as fontes do painel',()=>{
+ const dir=path.join(WORKER,'chamados/worker'),generated=fs.readFileSync(path.join(dir,'admin-assets.js'),'utf8');
+ for(const file of ['admin-page.html','admin-page.css','admin-ui.js']) {
+  const source=fs.readFileSync(path.join(dir,file),'utf8');
+  assert.ok(generated.includes(JSON.stringify(source).slice(1,-1)),file+' difere do admin-assets.js; rode scripts/build-chamados-central-assets.cjs');
+ }
+});
+
 if(!hasSqlite){test('Chamados: node:sqlite indisponível nesta versão do Node',{skip:true},()=>{});return;}
 
 test('login de cliente: conta só com Chamados, portal vinculado ao cliente e entrada com a senha padrão',async t=>{

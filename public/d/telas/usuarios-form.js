@@ -13,7 +13,7 @@
 
   function blocoApps(apps) {
     return `<div class="fld"><span>Acesso aos apps</span><div class="usu-apps">${X.APPS.map((a) =>
-      `<button type="button" class="usu-app" data-app="${esc(a.valor)}" aria-pressed="${apps.includes(a.valor)}">${D.ic(a.icone)}${esc(a.rotulo)}${D.ic('check')}</button>`).join('')}</div></div>`;
+      `<button type="button" class="usu-app" data-app="${esc(a.valor)}" aria-pressed="${apps.includes(a.valor)}">${D.ic(a.icone)}${esc(a.rotulo)}${D.ic('check')}</button>`).join('')}</div><small class="usu-app-nota">Chamados e O.S. só entra depois da concessão em Acessos do Chamados (chamados/acessos). Para clientes, use Novo login de cliente lá.</small></div>`;
   }
 
   function blocoObras(todas, ids, obras, tecnico) {

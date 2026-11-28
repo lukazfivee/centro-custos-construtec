@@ -187,22 +187,42 @@
    if([401,403].includes(error.status) && error.code!=='EMAIL_NOT_AUTHORIZED') {busy=false;return clearSession('Sua sessão não pode mais administrar os acessos. Entre novamente.');}
    enable();return message('#client-message',error.message+(error.status===409?' Selecione a conta na lista para ajustar o acesso.':''));
   }
+  // Mesmo corpo e mesma chave em toda nova tentativa: o servidor repete a resposta em vez de gravar duas vezes.
+  const link={method:'POST',key:crypto.randomUUID(),body:{action:'save',userId:user.id,expectedRevision:0,
+   reason:'Login de cliente criado pela administração do Chamados',identityType:'portal',capabilities:['chamados.ler','chamados.criar'],
+   scope:{restrito:true,clientes:[clientId],somenteAtribuidos:false},expiresAt:null}};
+  const credentials='<dl class="created"><dt>E-mail de acesso</dt><dd>'+esc(email)+'</dd><dt>Senha provisória</dt><dd><code id="created-password">'+esc(password)+'</code></dd></dl>';
+  const copyPassword=()=>{$('#copy-password').onclick=async()=>{try{await navigator.clipboard.writeText(password);message('#page-message','Senha copiada.','success');}catch{message('#page-message','Selecione a senha e copie manualmente.');}};};
+  const created=()=>{
+   $('#detail').innerHTML='<div class="person"><div><h2>Login criado</h2><p>'+esc(name)+' · '+esc(client.name)+'</p></div><span class="badge active">Acesso ativo</span></div>'
+    +credentials+'<p class="help">Entrar em chamados.rcconstrutec.online. Envie a senha por um canal seguro e peça para a pessoa trocá-la no primeiro acesso.</p><div class="actions"><button type="button" id="copy-password">Copiar senha</button><button type="button" id="another-client" class="primary">Criar outro login</button></div>';
+   copyPassword();$('#another-client').onclick=openNewClient;
+  };
+  const failed=error=>{
+   $('#detail').innerHTML='<div class="person"><div><h2>Conta criada, vínculo pendente</h2><p>'+esc(name)+' · '+esc(client.name)+'</p></div><span class="badge">Sem acesso ao Chamados</span></div>'
+    +'<p class="error" role="alert">'+esc(error.message)+'</p>'+credentials
+    +'<p class="help">A conta existe, mas ainda não entra no Chamados. Tente vincular de novo; os mesmos dados são reenviados.</p><div class="actions"><button type="button" id="retry-link" class="primary">Tentar vincular de novo</button><button type="button" id="copy-password">Copiar senha</button></div>';
+   copyPassword();
+   $('#retry-link').onclick=async()=>{
+    if(busy) return;
+    busy=true;$('#retry-link').disabled=true;
+    try {await api('/v1/users/chamados-access',link);busy=false;await loadUsers().catch(()=>{});created();}
+    catch(retryError) {
+     busy=false;
+     if([401,403].includes(retryError.status)) return clearSession('Sua sessão não pode mais administrar os acessos. Entre novamente.');
+     await loadUsers().catch(()=>{});failed(retryError);
+    }
+   };
+  };
   try {
-   await api('/v1/users/chamados-access',{method:'POST',key:crypto.randomUUID(),body:{action:'save',userId:user.id,expectedRevision:0,
-    reason:'Login de cliente criado pela administração do Chamados',identityType:'portal',capabilities:['chamados.ler','chamados.criar'],
-    scope:{restrito:true,clientes:[clientId],somenteAtribuidos:false},expiresAt:null}});
+   await api('/v1/users/chamados-access',link);
   } catch(error) {
    busy=false;
+   if([401,403].includes(error.status)) return clearSession('Sua sessão não pode mais administrar os acessos. Entre novamente.');
    await loadUsers().catch(()=>{});
-   message('#page-message','A conta foi criada, mas o acesso ao cliente não foi salvo ('+error.message+'). Conclua nesta conta.','error');
-   return selectUser(user.id);
+   return failed(error);
   }
-  busy=false;await loadUsers().catch(()=>{});
-  $('#detail').innerHTML='<div class="person"><div><h2>Login criado</h2><p>'+esc(name)+' · '+esc(client.name)+'</p></div><span class="badge active">Acesso ativo</span></div>'
-   +'<dl class="created"><dt>E-mail de acesso</dt><dd>'+esc(email)+'</dd><dt>Senha provisória</dt><dd><code id="created-password">'+esc(password)+'</code></dd></dl>'
-   +'<p class="help">Entrar em chamados.rcconstrutec.online. Envie a senha por um canal seguro.</p><div class="actions"><button type="button" id="copy-password">Copiar senha</button><button type="button" id="another-client" class="primary">Criar outro login</button></div>';
-  $('#copy-password').onclick=async()=>{try{await navigator.clipboard.writeText(password);message('#page-message','Senha copiada.','success');}catch{message('#page-message','Selecione a senha e copie manualmente.');}};
-  $('#another-client').onclick=openNewClient;
+  busy=false;await loadUsers().catch(()=>{});created();
  }
  $('#login-form').onsubmit=async event=>{
   event.preventDefault();const form=event.currentTarget,button=form.querySelector('button');button.disabled=true;message('#login-message','Verificando sua conta…','help');

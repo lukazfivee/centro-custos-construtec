@@ -10,14 +10,17 @@ function suggestPassword() {
  return vm.runInNewContext('('+source[0].replace('function suggestPassword','function')+')');
 }
 
-test('senha padrão: nome do cliente sem acentos nem espaços + @123, sempre com 10 ou mais caracteres',()=>{
+test('senha padrão: nome do cliente sem acentos nem espaços + @123; nome grande fica curto; sempre 10 ou mais caracteres',()=>{
  const suggest=suggestPassword();
- assert.equal(suggest('Hospital Albert Einstein'),'HospitalAlbertEinstein@123');
- assert.equal(suggest('CONDOMÍNIO São José'),'CondominioSaoJose@123');
- assert.equal(suggest('Clínica Dr. Ávila'),'ClinicaDrAvila@123');
+ assert.equal(suggest('Hospital Albert Einstein'),'Hospital@123');
+ assert.equal(suggest('Hospital Ortopédico Albert Einstein'),'Hospital@123');
+ assert.equal(suggest('CONDOMÍNIO São José'),'Condominio@123');
+ assert.equal(suggest('Rio Verde'),'RioVerde@123');
+ assert.equal(suggest('Supercalifragilistico Ltda'),'Supercalifra@123');
+ assert.equal(suggest('Clínica Dr. Ávila'),'ClinicaDr@123');
  assert.equal(suggest('ABC'),'AbcChamados@123');
  assert.equal(suggest(''),'Chamados@123');
- for(const name of ['A','Hospital Um','Ótica']) assert.ok(suggest(name).length>=10,name);
+ for(const name of ['A','Hospital Um','Ótica','Hospital Ortopédico Albert Einstein','Supercalifragilistico Ltda']) assert.ok(suggest(name).length>=10 && suggest(name).length<=17,name);
 });
 
 test('painel tem o botão e o formulário de novo login de cliente',()=>{

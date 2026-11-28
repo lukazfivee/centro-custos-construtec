@@ -125,10 +125,15 @@
   } finally {busy=false;}
  }
 
- // Senha provisória padrão: nome do cliente sem acentos nem espaços + @123 (mínimo de 10 caracteres exigido pela Suíte).
+ // Senha provisória padrão: nome do cliente + @123, sem acentos nem espaços. Nome grande fica curto:
+ // entram as primeiras palavras inteiras que cabem em 12 letras (a primeira é cortada se passar disso).
+ // O mínimo de 10 caracteres da Suíte é garantido.
  function suggestPassword(clientName) {
-  const words=String(clientName||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^A-Za-z0-9]+/).filter(Boolean);
-  const base=words.map(w=>w[0].toUpperCase()+w.slice(1).toLowerCase()).join('');
+  const words=String(clientName||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^A-Za-z0-9]+/).filter(Boolean)
+   .map(w=>w[0].toUpperCase()+w.slice(1).toLowerCase());
+  let base='';
+  for(const word of words) {if((base+word).length>12) break;base+=word;}
+  if(!base) base=(words[0]||'').slice(0,12);
   return (base.length<6?base+'Chamados':base)+'@123';
  }
  async function openNewClient() {

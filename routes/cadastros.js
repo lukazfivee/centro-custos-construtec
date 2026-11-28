@@ -5,10 +5,10 @@ const express = require('express');
 const { autenticar } = require('../middleware/auth');
 const { asyncRoute, httpError } = require('../lib/http');
 const { workerCall, notificationsConfigured } = require('../services/notify');
+const { APPS } = require('../services/userAccess');
 
 const PERFIS = ['admin', 'gestor', 'supervisor'];
 const PAPEIS = ['admin', 'gestor', 'financeiro', 'engenharia', 'tecnico', 'comercial'];
-const APPS = ['centro', 'orcamentos'];
 
 const router = express.Router();
 router.use(autenticar);

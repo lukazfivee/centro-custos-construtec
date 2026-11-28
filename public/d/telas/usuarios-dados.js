@@ -16,6 +16,7 @@
   U.APPS = [
     { valor: 'orcamentos', rotulo: 'Orçamentos', icone: 'file-text' },
     { valor: 'centro', rotulo: 'Centro de Custos', icone: 'chart-bar' },
+    { valor: 'chamados', rotulo: 'Chamados e O.S.', icone: 'wrench' },
   ];
   U.GRUPOS = [
     ['Centro de Custos', [['p1', 'Ver painel financeiro', 'Indicadores, evolução mensal e resultado'], ['p2', 'Lançar despesas', 'Inclusive pela câmera do celular, com NF'], ['p3', 'Editar e excluir lançamentos', 'Fica registrado no histórico'], ['p4', 'Estornar lançamentos', 'Cria o lançamento inverso'], ['p12', 'Registrar horas e medições', 'Apontamento da equipe e boletins']]],

@@ -1,7 +1,7 @@
 (() => {
  'use strict';
  const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- const state={token:null,users:[],selected:null,generation:0,pending:null,detail:null,adjust:null};
+ const state={token:null,adminId:null,users:[],selected:null,generation:0,pending:null,detail:null,adjust:null};
  const labels={'chamados.ler':'Consultar chamados e indicadores','chamados.criar':'Abrir chamados',
   'chamados.editar':'Editar chamados e cadastros','chamados.executar':'Executar ordens de serviço','chamados.gerir':'Gerenciar a operação'};
  const message=(selector,text,tone='error')=>{const el=$(selector);if(el){el.textContent=text;el.className=tone;}};
@@ -14,7 +14,7 @@
   return data;
  }
  function clearSession(text='') {
-  state.token=null;state.users=[];state.selected=null;state.detail=null;state.pending=null;state.generation++;
+  state.token=null;state.adminId=null;state.users=[];state.selected=null;state.detail=null;state.pending=null;state.generation++;
   $('#workspace').hidden=true;$('#logout').hidden=true;$('#login-section').hidden=false;
   $('#users').replaceChildren();$('#detail').replaceChildren();message('#login-message',text);
  }
@@ -124,6 +124,81 @@
    if($('#reload')) $('#reload').disabled=false;
   } finally {busy=false;}
  }
+
+ // Senha provisória padrão: nome do cliente sem acentos nem espaços + @123 (mínimo de 10 caracteres exigido pela Suíte).
+ function suggestPassword(clientName) {
+  const words=String(clientName||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').split(/[^A-Za-z0-9]+/).filter(Boolean);
+  const base=words.map(w=>w[0].toUpperCase()+w.slice(1).toLowerCase()).join('');
+  return (base.length<6?base+'Chamados':base)+'@123';
+ }
+ async function openNewClient() {
+  if(busy) return;
+  if(state.pending && !confirm('Há uma alteração ainda sem confirmação. Deseja continuar?')) return;
+  state.pending=null;state.selected=null;state.detail=null;renderUsers();
+  const generation=++state.generation;$('#detail').innerHTML='<p role="status">Carregando os clientes do Chamados…</p>';
+  try {
+   const data=await api('/v1/users/chamados-access?userId='+encodeURIComponent(state.adminId));
+   if(generation!==state.generation) return;
+   renderNewClient(data);
+  } catch(error) {
+   if(generation!==state.generation) return;
+   if([401,403].includes(error.status)) return clearSession('Entre novamente com uma conta administradora.');
+   $('#detail').innerHTML='<h2>Clientes indisponíveis</h2><p class="error">'+esc(error.message)+'</p>';
+  }
+ }
+ function renderNewClient(data) {
+  const clients=data.clients||[];
+  $('#detail').innerHTML='<div class="person"><div><h2>Novo login de cliente</h2><p>Cria a conta e já a vincula ao cliente, só com o Chamados.</p></div></div>'
+   +(!data.clientsAvailable||!clients.length?'<p class="notice">Cadastre os clientes no Chamados antes de criar o login.</p>':'')
+   +'<form id="client-form" class="grant-form"><div class="two"><label>Nome da pessoa<input name="name" required minlength="2" maxlength="120" autocomplete="off"></label>'
+   +'<label>E-mail de acesso<input name="email" type="email" required maxlength="200" autocomplete="off"></label></div>'
+   +'<label>Cliente<select name="client" required><option value="">Selecione o cliente</option>'+clients.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+'</option>').join('')+'</select></label>'
+   +'<label>Senha provisória<span class="help">Preenchida ao escolher o cliente (nome do cliente + @123). Você pode editar. Mínimo de 10 caracteres.</span><input name="password" type="text" required minlength="10" maxlength="200" autocomplete="off" spellcheck="false"></label>'
+   +'<p class="help">Acesso de portal: a pessoa consulta e abre chamados apenas do cliente escolhido. O e-mail precisa ser corporativo ou estar autorizado em E-mails externos.</p>'
+   +'<p id="client-message" role="status" aria-live="polite"></p><div class="actions"><button class="primary" type="submit">Criar login do cliente</button></div></form>';
+  const form=$('#client-form');
+  form.elements.client.onchange=()=>{
+   const c=clients.find(x=>x.id===form.elements.client.value);
+   if(!form.elements.password.dataset.edited) form.elements.password.value=c?suggestPassword(c.name):'';
+  };
+  form.elements.password.oninput=()=>{form.elements.password.dataset.edited='1';};
+  form.onsubmit=e=>{e.preventDefault();createClientLogin(form,clients);};
+ }
+ async function createClientLogin(form,clients) {
+  if(busy) return;
+  const name=form.elements.name.value.trim(),email=form.elements.email.value.trim().toLowerCase(),
+   clientId=form.elements.client.value,password=form.elements.password.value,client=clients.find(c=>c.id===clientId);
+  if(name.length<2) return message('#client-message','Informe o nome da pessoa.');
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return message('#client-message','Informe um e-mail válido.');
+  if(!client) return message('#client-message','Selecione o cliente.');
+  if(password.length<10) return message('#client-message','A senha precisa ter pelo menos 10 caracteres.');
+  busy=true;form.querySelectorAll('input,select,button').forEach(el=>el.disabled=true);
+  message('#client-message','Criando o login…','help');
+  const enable=()=>{busy=false;form.querySelectorAll('input,select,button').forEach(el=>el.disabled=false);};
+  let user;
+  try {
+   user=(await api('/v1/users',{method:'POST',body:{name,email,password,suiteRole:'tecnico',apps:['chamados']}})).user;
+  } catch(error) {
+   if([401,403].includes(error.status) && error.code!=='EMAIL_NOT_AUTHORIZED') {busy=false;return clearSession('Sua sessão não pode mais administrar os acessos. Entre novamente.');}
+   enable();return message('#client-message',error.message+(error.status===409?' Selecione a conta na lista para ajustar o acesso.':''));
+  }
+  try {
+   await api('/v1/users/chamados-access',{method:'POST',key:crypto.randomUUID(),body:{action:'save',userId:user.id,expectedRevision:0,
+    reason:'Login de cliente criado pela administração do Chamados',identityType:'portal',capabilities:['chamados.ler','chamados.criar'],
+    scope:{restrito:true,clientes:[clientId],somenteAtribuidos:false},expiresAt:null}});
+  } catch(error) {
+   busy=false;
+   await loadUsers().catch(()=>{});
+   message('#page-message','A conta foi criada, mas o acesso ao cliente não foi salvo ('+error.message+'). Conclua nesta conta.','error');
+   return selectUser(user.id);
+  }
+  busy=false;await loadUsers().catch(()=>{});
+  $('#detail').innerHTML='<div class="person"><div><h2>Login criado</h2><p>'+esc(name)+' · '+esc(client.name)+'</p></div><span class="badge active">Acesso ativo</span></div>'
+   +'<dl class="created"><dt>E-mail de acesso</dt><dd>'+esc(email)+'</dd><dt>Senha provisória</dt><dd><code id="created-password">'+esc(password)+'</code></dd></dl>'
+   +'<p class="help">Entrar em chamados.rcconstrutec.online. Envie a senha por um canal seguro.</p><div class="actions"><button type="button" id="copy-password">Copiar senha</button><button type="button" id="another-client" class="primary">Criar outro login</button></div>';
+  $('#copy-password').onclick=async()=>{try{await navigator.clipboard.writeText(password);message('#page-message','Senha copiada.','success');}catch{message('#page-message','Selecione a senha e copie manualmente.');}};
+  $('#another-client').onclick=openNewClient;
+ }
  $('#login-form').onsubmit=async event=>{
   event.preventDefault();const form=event.currentTarget,button=form.querySelector('button');button.disabled=true;message('#login-message','Verificando sua conta…','help');
   try {
@@ -134,12 +209,13 @@
     await api('/v1/auth/logout',{method:'POST',body:{},token:data.sessionToken}).catch(()=>{});
     throw new Error('Esta área exige uma conta administradora da Suíte.');
    }
-   state.token=data.sessionToken;await loadUsers();$('#login-section').hidden=true;$('#workspace').hidden=false;$('#logout').hidden=false;message('#login-message','');
+   state.token=data.sessionToken;await loadUsers();state.adminId=data.user?.id||state.users.find(u=>String(u.email).toLowerCase()===form.elements.email.value.trim().toLowerCase())?.id||null;$('#login-section').hidden=true;$('#workspace').hidden=false;$('#logout').hidden=false;message('#login-message','');
   } catch(error) {state.token=null;message('#login-message',error.message);}
   finally {button.disabled=false;}
  };
  $('#logout').onclick=async()=>{if(busy)return;const token=state.token;clearSession();await api('/v1/auth/logout',{method:'POST',body:{},token}).catch(()=>{});};
  $('#search-users').oninput=renderUsers;
  $('#users').onclick=e=>{const b=e.target.closest('[data-user]');if(b)selectUser(b.dataset.user);};
+ $('#new-client').onclick=openNewClient;
  $('#refresh-users').onclick=async()=>{try {await loadUsers();message('#page-message','Contas atualizadas.','success');}catch(error){message('#page-message',error.message);}};
 })();

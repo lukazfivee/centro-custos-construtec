@@ -41,7 +41,7 @@ test('falha ao vincular não perde a senha e repete o mesmo corpo com a mesma ch
 test('admin-assets.js está em dia com as fontes do painel',()=>{
  const dir=path.join(WORKER,'chamados/worker'),generated=fs.readFileSync(path.join(dir,'admin-assets.js'),'utf8');
  for(const file of ['admin-page.html','admin-page.css','admin-ui.js']) {
-  const source=fs.readFileSync(path.join(dir,file),'utf8');
+  const source=fs.readFileSync(path.join(dir,file),'utf8').replace(/\r\n?/g,'\n');
   assert.ok(generated.includes(JSON.stringify(source).slice(1,-1)),file+' difere do admin-assets.js; rode scripts/build-chamados-central-assets.cjs');
  }
 });

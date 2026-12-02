@@ -155,7 +155,7 @@ async function createDatabase() {
       connectionTimeoutMillis: Number(process.env.DB_CONNECTION_TIMEOUT_MS || 10000),
       ssl: process.env.DB_SSL === 'true' ? { rejectUnauthorized: false } : false,
     });
-    pool.on('error', (error) => logger.error('database_pool_error', { error }));
+    pool.on('error', (error) => logger.error('database_pool_error', { code: /^[A-Z0-9_]{1,12}$/.test(String(error?.code || '')) ? error.code : 'DATABASE_ERROR' }));
     return {
       mode: 'postgres',
       query: instrument('postgres.query', (...args) => pool.query(...args)),
@@ -320,10 +320,11 @@ async function initializeDatabase() {
 }
 
 async function closeDatabase() {
-  if (database) await database.close();
+  const current = database;
   database = null;
   instanceIdentity = null;
   restoreApplied = null;
+  if (current) await current.close();
 }
 
 module.exports = {

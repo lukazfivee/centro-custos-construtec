@@ -12,17 +12,8 @@ const { observability } = require('./middleware/observability');
 const logger = require('./lib/logger');
 const { centerProxyAccess } = require('./middleware/centerProxyAccess');
 const { allowedLocalOrigin } = require('./lib/localCors');
-
-function rawBody(req) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    req.on('data', c => chunks.push(c));
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
-}
-
-function createApp({ orcamentosApp } = {}) {
+const { rawBody } = require('./lib/rawBody');
+function createApp({ orcamentosApp, isDatabaseReady = () => true } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.set('etag', 'strong');
@@ -47,13 +38,18 @@ function createApp({ orcamentosApp } = {}) {
   app.get('/api/health/live', (req, res) => {
     res.json({ status:'ok', service:'centro-custos', uptimeSeconds:Math.round(process.uptime()) });
   });
+  app.use('/api', (req, res, next) => {
+    if (isDatabaseReady() || req.path === '/version' || req.path === '/mobile-qr') return next();
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(503).json({ status:'unavailable', database:'unavailable', erro:'Banco de dados indisponível.', requestId:req.requestId });
+  });
   app.get('/api/health/ready', async (req, res, next) => {
     try {
       const started = process.hrtime.bigint();
       await getDb().query('SELECT 1');
       const databaseLatencyMs = Number(process.hrtime.bigint() - started) / 1e6;
       res.json({ status:'ok', database:'connected', databaseLatencyMs:Math.round(databaseLatencyMs * 100) / 100, instancia:getInstanceIdentity() });
-    } catch (error) { next(error); }
+    } catch (error) { res.status(503).json({ status:'unavailable', database:'unavailable', requestId:req.requestId }); }
   });
   app.get('/api/health', async (req, res, next) => {
     try {
@@ -238,6 +234,11 @@ function createApp({ orcamentosApp } = {}) {
     if (error.code === '23505') return res.status(409).json({ ...payload, erro:'Já existe um cadastro com estes dados.' });
     if (error.code === '23503') return res.status(409).json({ ...payload, erro:'O registro está sendo usado e não pode ser removido.' });
     if (error.code === 'P4005') return res.status(409).json({ ...payload, erro:'O lançamento tem várias apropriações. Revise o mapeamento das parcelas antes de alterar o valor ou rateio.' });
+    if (process.env.NODE_ENV === 'production' && process.env.DATABASE_URL &&
+      /^(?:08|53|57P0)/.test(String(error.code || ''))) {
+      logger.warn('database_request_unavailable', { requestId:req.requestId, code:error.code });
+      return res.status(503).json({ ...payload, erro:'Banco de dados indisponível.' });
+    }
     logger.error('unhandled_request_error', { requestId:req.requestId, method:req.method, path:req.originalUrl?.split('?')[0], error });
     return res.status(500).json({ ...payload, erro:'Não foi possível concluir a operação.' });
   });
@@ -248,7 +249,6 @@ function localIPv4s() {
   const privateIp = (address) => /^10\./.test(address) || /^192\.168\./.test(address) || /^172\.(1[6-9]|2\d|3[01])\./.test(address);
   return Object.values(os.networkInterfaces()).flat().filter((item) => item && item.family === 'IPv4' && !item.internal && privateIp(item.address)).map((item) => item.address).sort((a, b) => Number(b.startsWith('192.168.')) - Number(a.startsWith('192.168.')));
 }
-
 function resolveMobileAppUrl(value = process.env.MOBILE_APP_URL) {
   try {
     const url = new URL(String(value || '').trim());
@@ -259,23 +259,23 @@ function resolveMobileAppUrl(value = process.env.MOBILE_APP_URL) {
     return '';
   }
 }
-
 function positiveEnv(name, fallback) {
   const value = Number(process.env[name]);
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
-
 async function start(options = {}) {
   const t0 = Date.now();
   const secret = process.env.JWT_SECRET || '';
   if (secret.length < 32) throw new Error('Defina JWT_SECRET no .env com pelo menos 32 caracteres.');
   const t1 = Date.now();
-  const info = await initializeDatabase();
+  const resilient = process.env.NODE_ENV === 'production' && Boolean(process.env.DATABASE_URL);
+  const info = resilient ? null : await initializeDatabase();
   const t2 = Date.now();
-  const port = Number(process.env.PORT || 3333);
+  const port = Number(process.env.PORT ?? 3333);
   const host = process.env.HOST || '127.0.0.1';
   let server;
-  const app = createApp(options);
+  let startup;
+  const app = createApp({ ...options, isDatabaseReady: resilient ? () => startup?.isReady() === true : () => true });
   const t3 = Date.now();
   try {
     server = await new Promise((resolve, reject) => {
@@ -289,27 +289,34 @@ async function start(options = {}) {
   server.keepAliveTimeout = positiveEnv('HTTP_KEEP_ALIVE_TIMEOUT_MS', 5000);
   server.headersTimeout = Math.max(positiveEnv('HTTP_HEADERS_TIMEOUT_MS', 6500), server.keepAliveTimeout + 1000);
   server.requestTimeout = positiveEnv('HTTP_REQUEST_TIMEOUT_MS', 120000);
-
   const { startAutoBackup, stopAutoBackup } = require('./services/autoBackup');
   const { startReportDelivery, stopReportDelivery } = require('./services/reportDelivery');
   const { startJobRunner } = require('./lib/jobs');
-  startAutoBackup();
-  startReportDelivery();
-  await startJobRunner();
-
+  if (resilient) {
+    startup = require('./lib/startupRetry').startStartupRetry({
+      initialize: initializeDatabase,
+      onReady: async (_info, isStopped) => {
+        if (isStopped()) return;
+        await startJobRunner(); if (isStopped()) return;
+        startAutoBackup(); if (isStopped()) { stopAutoBackup(); return; }
+        startReportDelivery(); if (isStopped()) { stopReportDelivery(); return; }
+        logger.info('database_startup_ready', { mode:'postgres' });
+      },
+      onFailure: async (details) => { await closeDatabase().catch(() => {}); logger.warn('database_startup_unavailable', details); },
+    });
+  } else {
+    startAutoBackup(); startReportDelivery(); await startJobRunner();
+  }
   const t4 = Date.now();
-  logger.info('application_started', { performanceMs:{env:t1-t0,database:t2-t1,app:t3-t2,listen:t4-t3,total:t4-t0}, databaseMode:info.mode, instance:info.instance.name, host, port, reportDeliveryConfigured:Boolean(process.env.REPORT_API_URL), cloudSyncConfigured:Boolean(process.env.SYNC_API_URL) });
-  console.log(`\nCentro de Custos — ${info.instance.name}`);
-  console.log(`Banco: ${info.mode === 'pglite' ? `local (${info.dataDir})` : 'PostgreSQL central'}`);
-  console.log(`Abrir no navegador: http://localhost:${port}`);
-  if (host === '0.0.0.0') localIPv4s().forEach((ip) => console.log(`Rede local: http://${ip}:${port}`));
-  console.log(`Reports: ${process.env.REPORT_API_URL ? 'entrega central habilitada' : 'fila local aguardando configuração central'}.`);
-  console.log(`Cloud Sync: ${process.env.SYNC_API_URL ? 'API corporativa configurada' : 'aguardando configuração'}.\n`);
-
+  if (!resilient) {
+    logger.info('application_started', { performanceMs:{env:t1-t0,database:t2-t1,app:t3-t2,listen:t4-t3,total:t4-t0}, databaseMode:info.mode, instance:info.instance.name, host, port, reportDeliveryConfigured:Boolean(process.env.REPORT_API_URL), cloudSyncConfigured:Boolean(process.env.SYNC_API_URL) });
+    require('./lib/startupConsole').printStartup(info, host, port, localIPv4s);
+  }
   let shutdownPromise = null;
   // exit=false: usado pelo app desktop ao atualizar/sair; encerra servidor e banco sem matar o processo.
   function shutdown(reason = 'manual', { exit = true } = {}) {
     if (shutdownPromise) return shutdownPromise;
+    const startupStopped = startup?.stop();
     stopAutoBackup();
     stopReportDelivery();
     logger.info('application_shutdown_started', { reason });
@@ -317,7 +324,7 @@ async function start(options = {}) {
       const forceTimer = setTimeout(() => { logger.error('application_shutdown_forced', { reason }); if (exit) process.exit(1); else resolve(); }, positiveEnv('SHUTDOWN_TIMEOUT_MS', 10000));
       forceTimer.unref();
       server.close(async () => {
-        try { await closeDatabase(); clearTimeout(forceTimer); logger.info('application_shutdown_completed', { reason }); if (exit) process.exit(0); }
+        try { await startupStopped; await closeDatabase(); clearTimeout(forceTimer); logger.info('application_shutdown_completed', { reason }); if (exit) process.exit(0); }
         catch (error) { logger.error('application_shutdown_failed', { reason, error }); if (exit) process.exit(1); }
         resolve();
       });
@@ -337,7 +344,6 @@ async function start(options = {}) {
   });
   return server;
 }
-
 if (require.main === module) {
   start().catch((error) => { logger.error('application_start_failed', { error }); console.error(`\nFalha ao iniciar: ${error.message}`); process.exit(1); });
 }
